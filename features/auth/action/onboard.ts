@@ -2,7 +2,7 @@
 
 import { currentUser } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/db";
-import type { User } from "@/lib/generated/prisma/client";
+import { Prisma } from "@/lib/generated/prisma/client";
 
 /**
  * Syncs the signed-in Clerk user into the local Prisma `User` table (upsert).
@@ -19,20 +19,33 @@ export async function onBoard() {
 
     const email = clerkUser.emailAddresses[0]?.emailAddress ?? null;
 
-    return prisma.user.upsert({
-        where: { clerkId: clerkUser.id },
-        create: {
-            clerkId: clerkUser.id,
-            email,
-            firstName: clerkUser.firstName,
-            lastName: clerkUser.lastName,
-            imageUrl: clerkUser.imageUrl
-        },
-        update: {
-            email,
-            firstName: clerkUser.firstName,
-            lastName: clerkUser.lastName,
-            imageUrl: clerkUser.imageUrl
+    try {
+        return await prisma.user.upsert({
+            where: { clerkId: clerkUser.id },
+            create: {
+                clerkId: clerkUser.id,
+                email,
+                firstName: clerkUser.firstName,
+                lastName: clerkUser.lastName,
+                imageUrl: clerkUser.imageUrl
+            },
+            update: {
+                email,
+                firstName: clerkUser.firstName,
+                lastName: clerkUser.lastName,
+                imageUrl: clerkUser.imageUrl
+            }
+        });
+    } catch (error) {
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002"
+        ) {
+            const existing = await prisma.user.findUnique({
+                where: { clerkId: clerkUser.id },
+            });
+            if (existing) return existing;
         }
-    })
+        throw error;
+    }
 }
