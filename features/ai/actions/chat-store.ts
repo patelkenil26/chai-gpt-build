@@ -107,3 +107,20 @@ export async function saveChatMessages(
     },
   });
 }
+
+/**
+ * Deletes specific messages from a conversation (used when regenerating from a point).
+ */
+export async function deleteMessagesByIds(
+  conversationId: string,
+  messageIds: string[]
+) {
+  if (messageIds.length === 0) return;
+
+  await prisma.message.deleteMany({
+    where: {
+      conversationId,
+      id: { in: messageIds },
+    },
+  });
+}

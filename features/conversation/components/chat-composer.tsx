@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
 import {
   InputGroup,
@@ -9,11 +9,11 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 type ChatComposerProps = {
   onSend: (content: string) => Promise<void> | void;
+  onStop?: () => void;
   isSending?: boolean;
   placeholder?: string;
   className?: string;
@@ -21,10 +21,12 @@ type ChatComposerProps = {
 };
 
 /**
- * Message input form with send button. Enter sends; Shift+Enter inserts a newline.
+ * Message input form with send & stop-generating controls.
+ * Enter sends; Shift+Enter inserts a newline; Escape stops an active response.
  */
 export function ChatComposer({
   onSend,
+  onStop,
   isSending = false,
   placeholder = "Message ChaiGPT…",
   className,
@@ -50,8 +52,14 @@ export function ChatComposer({
     textareaRef.current?.focus();
   }
 
-  /** Handles keyboard shortcuts — Enter to send, Shift+Enter for a new line. */
+  /** Handles keyboard shortcuts — Enter to send, Shift+Enter for newline, Escape to stop. */
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && isSending && onStop) {
+      event.preventDefault();
+      onStop();
+      return;
+    }
+
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void handleSubmit();
@@ -72,7 +80,6 @@ export function ChatComposer({
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          disabled={isSending}
           rows={1}
           className="max-h-48 min-h-12 py-3.5 pl-4 text-[15px] leading-relaxed"
         />
@@ -80,16 +87,30 @@ export function ChatComposer({
           align="inline-end"
           className="mr-0 self-center py-0 pr-2.5"
         >
-          <InputGroupButton
-            type="submit"
-            size="icon-sm"
-            variant="default"
-            disabled={!canSend}
-            className="flex size-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
-            aria-label="Send message"
-          >
-            {isSending ? <Spinner /> : <ArrowUpIcon className="size-4" />}
-          </InputGroupButton>
+          {isSending && onStop ? (
+            <InputGroupButton
+              type="button"
+              size="icon-sm"
+              variant="default"
+              onClick={onStop}
+              aria-label="Stop generating"
+              title="Stop generating (Esc)"
+              className="flex size-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90"
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              size="icon-sm"
+              variant="default"
+              disabled={!canSend}
+              className="flex size-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
+              aria-label="Send message"
+            >
+              <ArrowUpIcon className="size-4" />
+            </InputGroupButton>
+          )}
         </InputGroupAddon>
       </InputGroup>
       <p className="mt-2 text-center text-xs text-muted-foreground">

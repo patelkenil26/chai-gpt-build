@@ -1,4 +1,4 @@
-import { loadChatMessages, saveChatMessages } from "@/features/ai/actions/chat-store";
+import { deleteMessagesByIds, loadChatMessages, saveChatMessages } from "@/features/ai/actions/chat-store";
 import { getChatModel } from "@/features/ai/utils/model";
 import { requireUser } from "@/features/auth/action/require-user";
 import { prisma } from "@/lib/db";
@@ -13,7 +13,17 @@ import { convertToModelMessages, createIdGenerator, createUIMessageStreamRespons
 export async function POST(req: Request) {
     await auth.protect();
 
-    const { message, id }: { message: UIMessage, id: string } = await req.json();
+    const {
+        message,
+        id,
+        trigger,
+        messageId,
+    }: {
+        message: UIMessage;
+        id: string;
+        trigger?: "submit-message" | "regenerate-message";
+        messageId?: string;
+    } = await req.json();
 
     if (!message || !id) {
         return new Response("Missing message or conversation id", { status: 400 });
@@ -39,25 +49,44 @@ export async function POST(req: Request) {
         );
     }
 
-    const previousMessages = await loadChatMessages(id);
+    let messages = await loadChatMessages(id);
 
-    const alreadySaved = previousMessages.some(
-        (storedMessage)=>storedMessage.id === message.id
-    )
+    if (trigger === "regenerate-message") {
+        const targetIndex = messageId
+            ? messages.findIndex((stored) => stored.id === messageId)
+            : messages.findLastIndex((stored) => stored.role === "assistant");
 
-    const messages = alreadySaved ? previousMessages : [...previousMessages, message];
+        if (targetIndex !== -1) {
+            const idsToDelete = messages.slice(targetIndex).map((m) => m.id);
+            await deleteMessagesByIds(id, idsToDelete);
+            messages = messages.slice(0, targetIndex);
+        }
+    } else {
+        const alreadySaved = messages.some(
+            (storedMessage) => storedMessage.id === message.id
+        );
 
-    if(!alreadySaved){
-        await saveChatMessages(id, [message]);
+        if (!alreadySaved) {
+            await saveChatMessages(id, [message]);
+            messages = [...messages, message];
+        }
     }
 
     const result =  streamText({
         model: getChatModel(conversation.model),
         system: conversation.systemPrompt?.trim() || "You are ChaiGPT, a helpful assistant.",
         messages: await convertToModelMessages(messages),
+        abortSignal: req.signal,
     });
 
-    result.consumeStream();
+    result.consumeStream({
+        onError: (error) => {
+            if (error instanceof Error && error.name === "AbortError") {
+                return;
+            }
+            console.error(error);
+        },
+    });
 
     return createUIMessageStreamResponse({
         stream:toUIMessageStream({
@@ -70,9 +99,21 @@ export async function POST(req: Request) {
                 ? error.message
                 : "Something went wrong while generating a response.";
            },
-           onEnd:async({messages:finalMessages})=>{
+           onEnd:async({messages:finalMessages, isAborted})=>{
             try {
-                await saveChatMessages(id , finalMessages , {updateTitle:false})
+                const messagesToPersist = isAborted
+                    ? finalMessages.filter(
+                        (msg) =>
+                            msg.role !== "assistant" ||
+                            msg.parts.some(
+                                (part) => part.type === "text" && part.text.trim().length > 0
+                            )
+                      )
+                    : finalMessages;
+
+                if (messagesToPersist.length > 0) {
+                    await saveChatMessages(id, messagesToPersist, {updateTitle:false});
+                }
             } catch (error) {
                 console.error(error);
             }

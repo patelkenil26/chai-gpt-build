@@ -65,9 +65,12 @@ import {
 import {
   useConversations,
   useCreateConversation,
-  useDeleteConversation,
   useUpdateConversation,
 } from "@/features/conversation/hooks/use-conversation";
+import {
+  DeleteChatDialog,
+  RenameChatDialog,
+} from "@/features/conversation/components/chat-item-dialogs";
 import { cn } from "@/lib/utils";
 
 type Conversation = NonNullable<
@@ -401,15 +404,8 @@ function ChatItem({
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const updateConversation = useUpdateConversation();
-  const deleteConversation = useDeleteConversation(
-    isActive ? conversation.id : undefined
-  );
-
-  function handleRename() {
-    const next = window.prompt("Rename chat", conversation.title);
-    if (!next || next.trim() === conversation.title) return;
-    updateConversation.mutate({ id: conversation.id, title: next });
-  }
+  const [renameOpen, setRenameOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   return (
     <SidebarMenuItem>
@@ -447,7 +443,7 @@ function ChatItem({
           <span className="sr-only">Chat actions</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start">
-          <DropdownMenuItem onClick={handleRename}>
+          <DropdownMenuItem onClick={() => setRenameOpen(true)}>
             <PencilIcon />
             Rename
           </DropdownMenuItem>
@@ -465,13 +461,28 @@ function ChatItem({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
-            onClick={() => deleteConversation.mutate(conversation.id)}
+            onClick={() => setDeleteOpen(true)}
           >
             <Trash2Icon />
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <RenameChatDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        conversationId={conversation.id}
+        currentTitle={conversation.title}
+      />
+
+      <DeleteChatDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        conversationId={conversation.id}
+        conversationTitle={conversation.title}
+        isActive={isActive}
+      />
     </SidebarMenuItem>
   );
 }
