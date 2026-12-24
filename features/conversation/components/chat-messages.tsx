@@ -32,29 +32,50 @@ type ChatMessagesProps = {
  * Renders the conversation message list with markdown responses and a loading indicator.
  */
 export function ChatMessages({ messages, status }: ChatMessagesProps) {
+  const lastMessage = messages.at(-1);
+  const lastMessageText = lastMessage ? getMessageText(lastMessage) : "";
   const isWaiting =
-    status === "submitted" && messages.at(-1)?.role === "user";
+    status === "submitted" ||
+    (status === "streaming" &&
+      lastMessage?.role === "assistant" &&
+      lastMessageText.trim().length === 0);
 
   return (
-    <Conversation>
-      <ConversationContent className="py-8">
-        {messages.map((message) => (
-          <Message key={message.id} from={message.role}>
-            <MessageContent>
-              <MessageResponse>{getMessageText(message)}</MessageResponse>
-            </MessageContent>
-          </Message>
-        ))}
+    <Conversation className="min-h-0">
+      <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6 md:px-6">
+        {messages.map((message, index) => {
+          const text = getMessageText(message);
+          const isLastAssistant =
+            index === messages.length - 1 && message.role === "assistant";
+
+          if (isLastAssistant && status === "streaming" && text.trim().length === 0) {
+            return null;
+          }
+
+          return (
+            <Message key={message.id} from={message.role}>
+              <MessageContent>
+                <MessageResponse isAnimating={status === "streaming" && isLastAssistant}>
+                  {text}
+                </MessageResponse>
+              </MessageContent>
+            </Message>
+          );
+        })}
 
         {isWaiting ? (
           <Message from="assistant">
             <MessageContent>
-              <Loader />
+              <div className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader size={15} />
+                <span className="animate-pulse">Thinking…</span>
+              </div>
             </MessageContent>
           </Message>
         ) : null}
       </ConversationContent>
-   
+
+      <ConversationScrollButton />
     </Conversation>
   );
 }

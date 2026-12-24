@@ -1,6 +1,6 @@
 "use client";
 import { Separator } from '@/components/ui/separator';
-import { SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { useQueryClient } from '@tanstack/react-query';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from "@ai-sdk/react"
@@ -17,13 +17,25 @@ type ConversationViewProps = {
     initialMessages: UIMessage[];
 };
 
+/** Extracts a readable message from API/stream errors (including JSON error responses). */
+function getChatErrorMessage(error: Error) {
+    try {
+        const parsed = JSON.parse(error.message) as { error?: string };
+        if (parsed?.error) return parsed.error;
+    } catch {
+        // Not JSON; fall back to raw Error.message
+    }
+    return error.message || "Failed to generate response. Please try again.";
+}
+
 /**
  * Main chat view — header, message list (or empty state), and composer with streaming.
  */
 export const ConversationView = ({ conversationId, initialMessages }: ConversationViewProps) => {
 
     const queryClient = useQueryClient();
-    const { data: conversations } = useConversations();
+    const { isMobile, state } = useSidebar();
+    const { data: conversations, isLoading: isConversationsLoading } = useConversations();
 
     const transport = useMemo(() => new DefaultChatTransport({
         api: "/api/chat",
@@ -34,7 +46,7 @@ export const ConversationView = ({ conversationId, initialMessages }: Conversati
         })
     }), []);
 
-    const { messages, sendMessage, status } = useChat({
+    const { messages, sendMessage, status, error, clearError } = useChat({
         id: conversationId,
         messages: initialMessages,
         transport,
@@ -43,19 +55,26 @@ export const ConversationView = ({ conversationId, initialMessages }: Conversati
                 queryKey: queryKeys.conversations.all,
             });
         },
-        onError: (error) => {
-            toast.error(error.message);
+        onError: (err) => {
+            toast.error(getChatErrorMessage(err));
         },
     })
-    const title =
-    conversations?.find((item) => item.id === conversationId)?.title ?? "Chat";
+    const isSending = status === "submitted" || status === "streaming";
+    const activeConversation = conversations?.find((item) => item.id === conversationId);
+    const title = activeConversation?.title ?? (isConversationsLoading ? "Loading…" : "New Chat");
+
+    const showSidebarTrigger = isMobile || state === "collapsed";
 
     return (
-        <div className="flex h-full min-h-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
-                <SidebarTrigger />
-                <Separator orientation="vertical" className="mx-1 h-4" />
-                <h1 className="truncate text-sm font-medium">{title}</h1>
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+            <header className="flex h-13 min-w-0 shrink-0 items-center gap-2 border-b border-border/50 px-3 md:px-5">
+                {showSidebarTrigger ? (
+                    <>
+                        <SidebarTrigger className="shrink-0" />
+                        <Separator orientation="vertical" className="mx-1 h-4 shrink-0" />
+                    </>
+                ) : null}
+                <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">{title}</h1>
             </header>
 
             {messages.length === 0 ? (
@@ -66,9 +85,10 @@ export const ConversationView = ({ conversationId, initialMessages }: Conversati
 
             <ChatComposer
                 onSend={(text) => {
+                    if (error) clearError();
                     void sendMessage({ text });
                 }}
-                isSending={status !== "ready"}
+                isSending={isSending}
                 autoFocus
             />
         </div>

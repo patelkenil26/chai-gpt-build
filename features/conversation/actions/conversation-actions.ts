@@ -13,6 +13,7 @@ export type ConversationListItem = {
     lastMessageAt: Date;
     createdAt: Date;
     updatedAt: Date;
+    messageCount: number;
 };
 
 
@@ -55,7 +56,7 @@ export async function getConversation(conversationId: string) {
 export async function listConversations(): Promise<ConversationListItem[]> {
     const user = await requireUser();
 
-    return prisma.conversation.findMany({
+    const rows = await prisma.conversation.findMany({
         where: { userId: user.id, isArchived: false },
         orderBy: [{ isPinned: "desc" }, { lastMessageAt: "desc" }],
         select: {
@@ -66,17 +67,39 @@ export async function listConversations(): Promise<ConversationListItem[]> {
             lastMessageAt: true,
             createdAt: true,
             updatedAt: true,
+            _count: {
+                select: { messages: true },
+            },
         },
-    })
+    });
+
+    return rows.map(({ _count, ...row }) => ({
+        ...row,
+        messageCount: _count.messages,
+    }));
 }
 
 /**
- * Creates a new conversation for the current user.
+ * Returns an existing empty conversation if one already exists for the user,
+ * otherwise creates a new conversation (prevents duplicate empty "New Chat" rows).
  *
  * @param title - Optional title; defaults to "New Chat".
  */
 export async function createConversation(title = "New Chat") {
     const user = await requireUser();
+
+    const existingEmpty = await prisma.conversation.findFirst({
+        where: {
+            userId: user.id,
+            isArchived: false,
+            messages: { none: {} },
+        },
+        orderBy: { createdAt: "desc" },
+    });
+
+    if (existingEmpty) {
+        return existingEmpty;
+    }
 
     return prisma.conversation.create({
         data: {

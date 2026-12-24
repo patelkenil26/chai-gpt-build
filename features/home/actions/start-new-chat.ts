@@ -1,23 +1,13 @@
 "use server";
 
-import { requireUser } from "@/features/auth/action/require-user";
-import { prisma } from "@/lib/db";
-
+import { createConversation } from "@/features/conversation/actions/conversation-actions";
 
 /**
- * Server action that creates a new conversation titled "New Chat".
+ * Server action that opens or creates an empty "New Chat" conversation.
  *
- * @returns The ID of the newly created conversation.
+ * @returns The ID of the empty/newly created conversation.
  */
-export async function startNewChat(){
-    const user = await requireUser();
-
-    const conversation = await prisma.conversation.create({
-        data:{
-            userId:user.id,
-            title:"New Chat"
-        }
-    });
-
+export async function startNewChat() {
+    const conversation = await createConversation("New Chat");
     return conversation.id;
 }

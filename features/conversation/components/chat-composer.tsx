@@ -65,7 +65,7 @@ export function ChatComposer({
       onSubmit={(event) => void handleSubmit(event)}
       className={cn("mx-auto w-full max-w-3xl px-4 pb-4 md:px-6", className)}
     >
-      <InputGroup className="h-auto min-h-14 rounded-3xl border-border/80 bg-background shadow-sm dark:bg-input/40">
+      <InputGroup className="h-auto min-h-14 rounded-3xl border-border bg-white shadow-sm dark:bg-[#2f2f2f]">
         <InputGroupTextarea
           ref={textareaRef}
           value={value}
@@ -76,16 +76,19 @@ export function ChatComposer({
           rows={1}
           className="max-h-48 min-h-12 py-3.5 pl-4 text-[15px] leading-relaxed"
         />
-        <InputGroupAddon align="inline-end" className="pr-2 pb-2 self-end">
+        <InputGroupAddon
+          align="inline-end"
+          className="mr-0 self-center py-0 pr-2.5"
+        >
           <InputGroupButton
             type="submit"
             size="icon-sm"
             variant="default"
             disabled={!canSend}
-            className="size-9 rounded-full"
+            className="flex size-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
             aria-label="Send message"
           >
-            {isSending ? <Spinner /> : <ArrowUpIcon />}
+            {isSending ? <Spinner /> : <ArrowUpIcon className="size-4" />}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
