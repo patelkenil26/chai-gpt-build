@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { isTextUIPart, type ChatStatus, type UIMessage } from "ai";
+import { isTextUIPart, isToolUIPart, type ChatStatus, type UIMessage } from "ai";
 import { CheckIcon, CopyIcon, RotateCcwIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -18,6 +18,7 @@ import {
   MessageResponse,
 } from "@/components/ai-elements/message";
 import { Loader } from "@/components/ai-elements/loader";
+import { ToolCallCard } from "@/features/conversation/components/tool-call-card";
 import { cn } from "@/lib/utils";
 
 /** Extracts plain text from a `UIMessage` by joining all text parts. */
@@ -28,6 +29,15 @@ function getMessageText(message: UIMessage) {
     .join("");
 }
 
+/** Checks whether a message has any visible text or tool invocation parts. */
+function hasVisibleContent(message: UIMessage) {
+  return message.parts.some(
+    (part) =>
+      isToolUIPart(part) ||
+      (isTextUIPart(part) && part.text.trim().length > 0)
+  );
+}
+
 type ChatMessagesProps = {
   messages: UIMessage[];
   status: ChatStatus;
@@ -35,7 +45,8 @@ type ChatMessagesProps = {
 };
 
 /**
- * Renders the conversation message list with markdown responses, copy/regenerate actions, and loading indicator.
+ * Renders the conversation message list with tool invocations, markdown responses,
+ * copy/regenerate actions, and loading indicator.
  */
 export function ChatMessages({
   messages,
@@ -54,13 +65,12 @@ export function ChatMessages({
   }, []);
 
   const lastMessage = messages.at(-1);
-  const lastMessageText = lastMessage ? getMessageText(lastMessage) : "";
   const isSending = status === "submitted" || status === "streaming";
   const isWaiting =
     status === "submitted" ||
     (status === "streaming" &&
       lastMessage?.role === "assistant" &&
-      lastMessageText.trim().length === 0);
+      !hasVisibleContent(lastMessage));
 
   async function handleCopy(messageId: string, text: string) {
     if (!text.trim()) return;
@@ -88,7 +98,7 @@ export function ChatMessages({
           const isLastAssistant = isLastMessage && message.role === "assistant";
           const isStreamingThis = status === "streaming" && isLastAssistant;
 
-          if (isStreamingThis && text.trim().length === 0) {
+          if (isStreamingThis && !hasVisibleContent(message)) {
             return null;
           }
 
@@ -97,12 +107,32 @@ export function ChatMessages({
           return (
             <Message key={message.id} from={message.role}>
               <MessageContent>
-                <MessageResponse isAnimating={isStreamingThis}>
-                  {text}
-                </MessageResponse>
+                {message.parts.map((part, partIndex) => {
+                  if (isToolUIPart(part)) {
+                    return (
+                      <ToolCallCard
+                        key={part.toolCallId || `tool-${partIndex}`}
+                        part={part}
+                      />
+                    );
+                  }
+
+                  if (isTextUIPart(part) && part.text.length > 0) {
+                    return (
+                      <MessageResponse
+                        key={`text-${partIndex}`}
+                        isAnimating={isStreamingThis}
+                      >
+                        {part.text}
+                      </MessageResponse>
+                    );
+                  }
+
+                  return null;
+                })}
               </MessageContent>
 
-              {!isStreamingThis && text.trim().length > 0 ? (
+              {!isStreamingThis && hasVisibleContent(message) ? (
                 <MessageActions
                   className={cn(
                     "transition-opacity duration-150",
@@ -112,18 +142,20 @@ export function ChatMessages({
                       : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
                   )}
                 >
-                  <MessageAction
-                    tooltip={isCopied ? "Copied" : "Copy"}
-                    label="Copy message"
-                    onClick={() => void handleCopy(message.id, text)}
-                    className="size-7 rounded-lg text-muted-foreground hover:text-foreground"
-                  >
-                    {isCopied ? (
-                      <CheckIcon className="size-3.5 text-emerald-500" />
-                    ) : (
-                      <CopyIcon className="size-3.5" />
-                    )}
-                  </MessageAction>
+                  {text.trim().length > 0 ? (
+                    <MessageAction
+                      tooltip={isCopied ? "Copied" : "Copy"}
+                      label="Copy message"
+                      onClick={() => void handleCopy(message.id, text)}
+                      className="size-7 rounded-lg text-muted-foreground hover:text-foreground"
+                    >
+                      {isCopied ? (
+                        <CheckIcon className="size-3.5 text-emerald-500" />
+                      ) : (
+                        <CopyIcon className="size-3.5" />
+                      )}
+                    </MessageAction>
+                  ) : null}
 
                   {message.role === "assistant" && onRegenerate ? (
                     <MessageAction

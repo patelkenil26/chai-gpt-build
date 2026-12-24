@@ -45,11 +45,13 @@ export const ConversationView = ({
     const queryClient = useQueryClient();
     const { isMobile, state } = useSidebar();
     const { data: conversations, isLoading: isConversationsLoading } = useConversations();
+    const [toolsEnabled, setToolsEnabled] = React.useState(true);
 
     const transport = useMemo(() => new DefaultChatTransport({
         api: "/api/chat",
-        prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => ({
+        prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
             body: {
+                ...body,
                 id,
                 message: messages.at(-1),
                 trigger,
@@ -83,7 +85,7 @@ export const ConversationView = ({
     function handleSendMessage(text: string) {
         if (isSending) return;
         if (error) clearError();
-        void sendMessage({ text });
+        void sendMessage({ text }, { body: { toolsEnabled } });
     }
 
     function handleExportMarkdown() {
@@ -149,7 +151,7 @@ export const ConversationView = ({
                     status={status}
                     onRegenerate={(messageId) => {
                         if (error) clearError();
-                        void regenerate({ messageId });
+                        void regenerate({ messageId, body: { toolsEnabled } });
                     }}
                 />
             )}
@@ -160,6 +162,8 @@ export const ConversationView = ({
                     void stop();
                 }}
                 isSending={isSending}
+                toolsEnabled={toolsEnabled}
+                onToggleTools={() => setToolsEnabled((prev) => !prev)}
                 autoFocus
             />
         </div>

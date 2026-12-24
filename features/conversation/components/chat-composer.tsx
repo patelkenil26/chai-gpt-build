@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon, WrenchIcon } from "lucide-react";
 
 import {
   InputGroup,
@@ -15,19 +15,23 @@ type ChatComposerProps = {
   onSend: (content: string) => Promise<void> | void;
   onStop?: () => void;
   isSending?: boolean;
+  toolsEnabled?: boolean;
+  onToggleTools?: () => void;
   placeholder?: string;
   className?: string;
   autoFocus?: boolean;
 };
 
 /**
- * Message input form with send & stop-generating controls.
+ * Message input form with send, stop-generating, and tools toggle controls.
  * Enter sends; Shift+Enter inserts a newline; Escape stops an active response.
  */
 export function ChatComposer({
   onSend,
   onStop,
   isSending = false,
+  toolsEnabled = true,
+  onToggleTools,
   placeholder = "Message ChaiGPT…",
   className,
   autoFocus = false,
@@ -85,8 +89,32 @@ export function ChatComposer({
         />
         <InputGroupAddon
           align="inline-end"
-          className="mr-0 self-center py-0 pr-2.5"
+          className="mr-0 gap-1.5 self-center py-0 pr-2.5"
         >
+          {onToggleTools ? (
+            <InputGroupButton
+              type="button"
+              size="xs"
+              variant={toolsEnabled ? "secondary" : "ghost"}
+              onClick={onToggleTools}
+              aria-pressed={toolsEnabled}
+              title={
+                toolsEnabled
+                  ? "Built-in tools enabled (Time, Calculator, UUID)"
+                  : "Built-in tools disabled"
+              }
+              className={cn(
+                "h-7 rounded-full px-2.5 text-xs font-medium",
+                toolsEnabled
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <WrenchIcon className="size-3.5" />
+              <span className="hidden sm:inline">Tools</span>
+            </InputGroupButton>
+          ) : null}
+
           {isSending && onStop ? (
             <InputGroupButton
               type="button"

@@ -1,14 +1,46 @@
 import { deleteMessagesByIds, loadChatMessages, saveChatMessages } from "@/features/ai/actions/chat-store";
 import { getChatModel } from "@/features/ai/utils/model";
 import { requireUser } from "@/features/auth/action/require-user";
+import { chatTools } from "@/features/tools/registry";
 import { prisma } from "@/lib/db";
 import { auth } from "@clerk/nextjs/server";
-import { convertToModelMessages, createIdGenerator, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { convertToModelMessages, createIdGenerator, createUIMessageStreamResponse, isTextUIPart, isToolUIPart, stepCountIs, streamText, toUIMessageStream, type UIMessage } from "ai";
+
+/** Strips unfinished tool parts on aborted assistant messages so follow-up turns stay valid. */
+function sanitizeAbortedMessages(finalMessages: UIMessage[]): UIMessage[] {
+    return finalMessages
+        .map((msg) => {
+            if (msg.role !== "assistant") return msg;
+            const safeParts = msg.parts.filter((part) => {
+                if (isToolUIPart(part)) {
+                    return (
+                        part.state === "output-available" ||
+                        part.state === "output-error"
+                    );
+                }
+                if (isTextUIPart(part)) {
+                    return part.text.trim().length > 0;
+                }
+                return true;
+            });
+            return { ...msg, parts: safeParts };
+        })
+        .filter(
+            (msg) =>
+                msg.role !== "assistant" ||
+                msg.parts.some(
+                    (part) =>
+                        (isTextUIPart(part) && part.text.trim().length > 0) ||
+                        isToolUIPart(part)
+                )
+        );
+}
+
 /**
  * POST /api/chat — Streams an AI assistant reply for a conversation.
  *
  * Validates auth and ownership, persists the user message, then streams the
- * assistant response via the AI SDK. Final messages are saved when the stream ends.
+ * assistant response (with optional multi-step tool calling) via the AI SDK.
  */
 export async function POST(req: Request) {
     await auth.protect();
@@ -18,11 +50,13 @@ export async function POST(req: Request) {
         id,
         trigger,
         messageId,
+        toolsEnabled = true,
     }: {
         message: UIMessage;
         id: string;
         trigger?: "submit-message" | "regenerate-message";
         messageId?: string;
+        toolsEnabled?: boolean;
     } = await req.json();
 
     if (!message || !id) {
@@ -76,6 +110,8 @@ export async function POST(req: Request) {
         model: getChatModel(conversation.model),
         system: conversation.systemPrompt?.trim() || "You are ChaiGPT, a helpful assistant.",
         messages: await convertToModelMessages(messages),
+        tools: toolsEnabled ? chatTools : undefined,
+        stopWhen: stepCountIs(5),
         abortSignal: req.signal,
     });
 
@@ -102,13 +138,7 @@ export async function POST(req: Request) {
            onEnd:async({messages:finalMessages, isAborted})=>{
             try {
                 const messagesToPersist = isAborted
-                    ? finalMessages.filter(
-                        (msg) =>
-                            msg.role !== "assistant" ||
-                            msg.parts.some(
-                                (part) => part.type === "text" && part.text.trim().length > 0
-                            )
-                      )
+                    ? sanitizeAbortedMessages(finalMessages)
                     : finalMessages;
 
                 if (messagesToPersist.length > 0) {

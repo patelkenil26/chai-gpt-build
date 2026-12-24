@@ -1,13 +1,24 @@
 # ChaiGPT — Next Features Implementation Plan
 
-This document outlines the architecture, database changes, backend/API design, UI components, and implementation order for the next four features to build in **ChaiGPT**:
+This document outlines the architecture, database changes, backend/API design, UI components, and implementation order for the next **Major / Portfolio-Level Features** to build in **ChaiGPT**.
 
-1. **Tool Calling**
-2. **Branching (Message & Conversation Branching)**
-3. **Web Searching**
-4. **Web Scraping**
+> **Current Status (`master`):** Core chat streaming, Clerk auth + onboarding, ChatGPT-style UI & sidebar search, Custom System Prompt, Stop Generating, Copy / Regenerate / Export Markdown, Clickable Starter Prompts, and Rename / Delete dialogs are implemented.
 
-> **Branch Note:** You are currently on `Chapter-3-Authentication-With-Clerk` (which only has the `User` model). The `master` branch already includes `Conversation`, `Message` (with `parts Json?` and `MessageRole.TOOL`), and AI SDK streaming (`/api/chat`). Implement these features on top of `master` (or after merging Chapters 4 & 5).
+---
+
+## Major / Portfolio-Level Features Overview
+
+1. **Tool Calling + Web Search + Web Scraping**
+   - Live web search (`webSearch` tool + source citation links) and URL reading (`scrapeUrl` tool) so the AI can answer using real-time information and webpage content.
+2. **Message & Conversation Branching**
+   - `components/ai-elements/message.tsx` already includes `MessageBranch`, `MessageBranchSelector`, `MessageBranchPrevious`, and `MessageBranchNext` UI components.
+   - Add `parentId` in the `Message` table to support ChatGPT-style `< 1 / 2 >` edit/regenerate branching and **"Branch to new chat"**.
+3. **Image / File Upload (Vision Chat)**
+   - `components/ui/attachment.tsx` already exists in the project — users can upload images/screenshots and ask multimodal questions (e.g., *"What is the error in this screenshot?"*).
+4. **Clerk Webhook (`/api/webhooks/clerk`)**
+   - Automatically sync Clerk's `user.created`, `user.updated`, and `user.deleted` events directly into PostgreSQL instead of syncing on every page load.
+5. **Voice Input / Dictation (Mic Button)**
+   - Add a microphone button in `ChatComposer` using the browser Web Speech API or OpenAI Whisper API for voice-to-text prompt typing.
 
 ---
 
@@ -16,7 +27,10 @@ This document outlines the architecture, database changes, backend/API design, U
 1. **Phase 1 — Tool Calling Foundation:** Establish the AI SDK multi-step tool loop, schema validation, tool-part persistence in `Message.parts`, and generic tool-call UI cards.
 2. **Phase 2 — Web Searching:** Implement `webSearch` as the first real tool on top of Phase 1, plus citation/sources UI and an optional composer toggle.
 3. **Phase 3 — Web Scraping:** Implement `scrapeUrl` as the second tool (with SSRF safety, HTML-to-Markdown cleanup, and content truncation) so the AI can search *and* deep-read pages.
-4. **Phase 4 — Branching:** Upgrade the `Message` / `Conversation` data model from a flat list to a tree/fork model and add branch navigation (`< 1 / 2 >`) and "Branch into new chat" UI.
+4. **Phase 4 — Branching:** Upgrade the `Message` / `Conversation` data model from a flat list to a tree/fork model and wire `MessageBranch*` controls (`< 1 / 2 >`) + "Branch into new chat" UI.
+5. **Phase 5 — Image / File Upload (Vision Chat):** Wire `attachment.tsx`, image storage/base64 conversion, and multimodal `UIMessage` file parts into `ChatComposer` and `/api/chat`.
+6. **Phase 6 — Clerk Webhook (`/api/webhooks/clerk`):** Add signature-verified webhook route + make `/api/webhooks(.*)` public in `proxy.ts`.
+7. **Phase 7 — Voice Input / Dictation:** Add a mic toggle button inside `ChatComposer` for hands-free prompt input.
 
 ---
 
@@ -165,19 +179,75 @@ model Message {
 
 ### UI Components (`features/conversation/components/`)
 - Add message action bar on hover (`Copy`, `Edit`, `Regenerate`, `Branch to new chat`).
-- Add `< 1 / 2 >` branch switcher pill on messages that have siblings (`total > 1`).
+- Wire existing `MessageBranch`, `MessageBranchSelector`, `MessageBranchPrevious`, and `MessageBranchNext` from `components/ai-elements/message.tsx` for `< 1 / 2 >` branch switching (`total > 1`).
 - Show a subtle *"Branched from [Original Chat]"* badge in the chat header when `forkedFromId` is set.
+
+---
+
+## Feature 5: Image / File Upload (Vision Chat)
+
+### Goal
+Allow users to attach images or screenshots in the composer (reusing `components/ui/attachment.tsx`) and ask multimodal questions like *"What is the error in this screenshot?"*.
+
+### Architecture & Wiring
+- **UI (`ChatComposer` & `ChatMessages`):**
+  - Add a paperclip / image upload button on the left of `ChatComposer` (supporting drag-and-drop, click upload, and clipboard paste `Ctrl+V`).
+  - Render attachment previews with remove (`X`) action using `components/ui/attachment.tsx`.
+  - Render attached images inside user message bubbles in `ChatMessages` (`part.type === "file"`).
+- **AI SDK & Backend (`/api/chat` & `chat-store.ts`):**
+  - Pass multimodal `files` / file `UIMessage` parts through `useChat`'s `sendMessage({ text, files })` (or `FileList`) into `convertToModelMessages(messages)` — OpenAI vision models (`gpt-4o-mini` / `gpt-4o`) read image parts natively.
+  - Validate file MIME types (`image/png`, `image/jpeg`, `image/webp`) and max file size (e.g., 5 MB).
+  - Persist attachment metadata/URLs in `Message.parts` (and optionally upload to Cloudinary / UploadThing / Vercel Blob so large base64 payloads aren't stored directly in PostgreSQL).
+
+---
+
+## Feature 6: Clerk Webhook (`/api/webhooks/clerk`)
+
+### Goal
+Keep the PostgreSQL `User` table automatically synchronized with Clerk events (`user.created`, `user.updated`, `user.deleted`) in real time instead of calling `onBoard()` on every layout render.
+
+### Architecture & Wiring
+- **Public Route (`proxy.ts`):**
+  - Add `"/api/webhooks(.*)"` to `isPublicRoute` in `proxy.ts` so Clerk's servers can reach the endpoint without a browser session cookie.
+- **Webhook Route (`app/api/webhooks/clerk/route.ts`):**
+  - Verify incoming requests using `@clerk/nextjs/webhooks` (`verifyWebhook(req)`) and `CLERK_WEBHOOK_SIGNING_SECRET` from `.env`.
+  - Handle events:
+    - `user.created` / `user.updated` → `prisma.user.upsert(...)`
+    - `user.deleted` → `prisma.user.delete(...)` (cascades to conversations/messages)
+- **Local Testing:**
+  - Expose `http://localhost:3000` via `ngrok` / Cloudflare Tunnel and register `<public-url>/api/webhooks/clerk` in Clerk Dashboard → **Webhooks**.
+
+### Environment Variables
+- `CLERK_WEBHOOK_SIGNING_SECRET` in `.env`
+
+---
+
+## Feature 7: Voice Input / Dictation (Mic Button)
+
+### Goal
+Let users dictate prompts hands-free via a microphone button inside `ChatComposer`.
+
+### Implementation Options
+- **Option A — Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`):**
+  - Zero backend cost or API calls; streams live interim transcript directly into the `ChatComposer` textarea while recording (best in Chrome/Edge).
+- **Option B — MediaRecorder + OpenAI Whisper (`POST /api/transcribe`):**
+  - Works consistently across browsers and supports multilingual/Hinglish dictation via `openai.audio.transcriptions.create(...)` (`whisper-1` / `gpt-4o-mini-transcribe`).
+
+### UI Details (`ChatComposer`)
+- Add a **Mic** toggle button next to the Send button with pulsing red recording indicator (`isListening` state) and graceful fallback toast if mic permission is denied or unsupported.
 
 ---
 
 ## Cross-Cutting Checklist Before Coding
 
-- [ ] Ensure you are working on the branch that has `Conversation` + `Message` + `/api/chat` (`master` or merged chapter branches).
 - [ ] Add `zod` (`npm install zod`) if not directly listed in `package.json` for strict AI SDK tool schemas.
-- [ ] Add new `.env` keys (`TAVILY_API_KEY` / `FIRECRAWL_API_KEY` if used) and document them in `.env.example`.
+- [ ] Add new `.env` keys (`TAVILY_API_KEY`, `FIRECRAWL_API_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET` as needed) and document them in `.env.example`.
 - [ ] Verify Prisma migration (`npx prisma migrate dev`) and regenerate client (`npx prisma generate`) after adding branching columns.
 - [ ] Test end-to-end:
   - Normal chat without tools still streams & saves cleanly.
   - Web search returns live results + citations and persists `Message.parts` across page reloads.
   - Web scrape blocks `localhost` / private IPs and handles large pages / timeouts gracefully.
   - Editing, regenerating, switching `< 1 / 2 >`, and forking to a new chat all persist cleanly across refreshes.
+  - Image attachments validate size/type and render across reloads.
+  - Clerk webhook signature verification rejects invalid signatures (`400`) and syncs `user.created`/`updated`/`deleted`.
+  - Mic dictation inserts transcribed text cleanly into `ChatComposer`.
