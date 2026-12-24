@@ -55,6 +55,7 @@ export function useUpdateConversation() {
         }: {
             id: string;
             title?: string;
+            systemPrompt?: string | null;
             isPinned?: boolean;
             isArchived?: boolean;
         }) => updateConversation(id, data),

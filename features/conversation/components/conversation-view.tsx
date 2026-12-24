@@ -11,10 +11,12 @@ import { toast } from 'sonner';
 import { ChatEmpty } from './chat-empty';
 import { ChatMessages } from './chat-messages';
 import { ChatComposer } from './chat-composer';
+import { SystemPromptDialog } from './system-prompt-dialog';
 
 type ConversationViewProps = {
     conversationId: string;
     initialMessages: UIMessage[];
+    initialSystemPrompt?: string | null;
 };
 
 /** Extracts a readable message from API/stream errors (including JSON error responses). */
@@ -31,7 +33,11 @@ function getChatErrorMessage(error: Error) {
 /**
  * Main chat view — header, message list (or empty state), and composer with streaming.
  */
-export const ConversationView = ({ conversationId, initialMessages }: ConversationViewProps) => {
+export const ConversationView = ({
+    conversationId,
+    initialMessages,
+    initialSystemPrompt = null,
+}: ConversationViewProps) => {
 
     const queryClient = useQueryClient();
     const { isMobile, state } = useSidebar();
@@ -62,6 +68,9 @@ export const ConversationView = ({ conversationId, initialMessages }: Conversati
     const isSending = status === "submitted" || status === "streaming";
     const activeConversation = conversations?.find((item) => item.id === conversationId);
     const title = activeConversation?.title ?? (isConversationsLoading ? "Loading…" : "New Chat");
+    const currentSystemPrompt = activeConversation
+        ? activeConversation.systemPrompt
+        : initialSystemPrompt;
 
     const showSidebarTrigger = isMobile || state === "collapsed";
 
@@ -75,6 +84,10 @@ export const ConversationView = ({ conversationId, initialMessages }: Conversati
                     </>
                 ) : null}
                 <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">{title}</h1>
+                <SystemPromptDialog
+                    conversationId={conversationId}
+                    currentPrompt={currentSystemPrompt}
+                />
             </header>
 
             {messages.length === 0 ? (

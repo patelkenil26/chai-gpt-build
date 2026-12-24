@@ -53,7 +53,7 @@ export async function POST(req: Request) {
 
     const result =  streamText({
         model: getChatModel(conversation.model),
-        system: conversation.systemPrompt ?? "You are ChaiGpt , a helpful assistant",
+        system: conversation.systemPrompt?.trim() || "You are ChaiGPT, a helpful assistant.",
         messages: await convertToModelMessages(messages),
     });
 

@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 export type ConversationListItem = {
     id: string;
     title: string;
+    systemPrompt: string | null;
     isPinned: boolean;
     isArchived: boolean;
     lastMessageAt: Date;
@@ -62,6 +63,7 @@ export async function listConversations(): Promise<ConversationListItem[]> {
         select: {
             id: true,
             title: true,
+            systemPrompt: true,
             isPinned: true,
             isArchived: true,
             lastMessageAt: true,
@@ -110,14 +112,19 @@ export async function createConversation(title = "New Chat") {
 }
 
 /**
- * Updates conversation metadata (title, pin, or archive status).
+ * Updates conversation metadata (title, system prompt, pin, or archive status).
  *
  * @param conversationId - The conversation to update.
  * @param data - Fields to change; omitted fields are left unchanged.
  */
 export async function updateConversation(
     conversationId: string,
-    data: { title?: string; isPinned?: boolean; isArchived?: boolean }
+    data: {
+        title?: string;
+        systemPrompt?: string | null;
+        isPinned?: boolean;
+        isArchived?: boolean;
+    }
 ) {
     const user = await requireUser();
     await assertOwnsConversation(conversationId, user.id);
@@ -126,6 +133,9 @@ export async function updateConversation(
         where: { id: conversationId },
         data: {
             ...(data.title !== undefined ? { title: data.title.trim() || "New Chat" } : {}),
+            ...(data.systemPrompt !== undefined
+                ? { systemPrompt: data.systemPrompt?.trim() || null }
+                : {}),
             ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
             ...(data.isArchived !== undefined ? { isArchived: data.isArchived } : {}),
         },

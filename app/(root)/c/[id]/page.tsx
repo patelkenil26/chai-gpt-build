@@ -9,15 +9,16 @@ type ConversationPageProps = {
   };
 
 /**
- * Conversation page — loads messages and renders the chat UI for a given ID.
+ * Conversation page — loads conversation metadata + messages and renders the chat UI.
  */
 const page = async({params}:ConversationPageProps) => {
     const {id} = await params;
 
+    let conversation;
     try {
-      await getConversation(id)
-    } catch (error) {
-      notFound()
+      conversation = await getConversation(id);
+    } catch {
+      notFound();
     }
 
     const initialMessages = await loadChatMessages(id);
@@ -28,6 +29,7 @@ const page = async({params}:ConversationPageProps) => {
       key={id}
       conversationId={id}
       initialMessages={initialMessages}
+      initialSystemPrompt={conversation.systemPrompt}
     />
   )
 }
